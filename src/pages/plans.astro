@@ -37,7 +37,7 @@ const faq = [
     <div class="wrap">
       <h2 class="h2">Compare Plans</h2>
       <p class="lede" style="margin-top:12px">We save your details before opening checkout.</p>
-      <div class="plan-cards">{tiers.map((t) => <article class:list={['plan-card', { 'plan-card--featured': t.id === 'detailed' }]}><h3 class="h3">{titleCase(t.name)}</h3><p class="plan-card__price">{t.price}<span> / trip</span></p><p class="small muted">{t.blurb}</p>{t.id === 'route' && <p class="small muted">The workbook credit applies to Detailed and Multi-Day Plans only.</p>}<p class="small">{t.delivery}</p><a class="pill pay-link" href="#request" data-tier={t.name}>Choose {titleCase(t.name)}</a></article>)}</div>
+      <div class="plan-cards">{tiers.map((t) => <article class:list={['plan-card', { 'plan-card--featured': t.id === 'detailed' }]}><h3 class="h3">{titleCase(t.name)}</h3><p class="plan-card__price">{t.price}<span> / trip</span></p><p class="small muted">{t.blurb}</p><p class="small">{t.delivery}</p><a class="pill pay-link" href="#request" data-tier={t.name}>Choose {titleCase(t.name)}</a></article>)}</div>
       <details class="plan-comparison"><summary>Compare Everything Included</summary>
       <div class="cmp" role="table" aria-label="Plan comparison">
         <div class="cmp__row cmp__hdr" role="row">
@@ -66,64 +66,6 @@ const faq = [
           {tiers.map((t) => <div role="cell" class="cmp__cell small" data-tier={t.name}>{t.delivery}</div>)}
         </div>
       </div></details><p class="small muted" style="margin-top:20px">Battery targets are estimates. Food, lodging, and backup notes depend on what we can source, and gaps are flagged. We don’t make bookings.</p>
-    </div>
-  </section>
-
-  <section id="plan-it-yourself" class="band band--tight workbook-band">
-    <div class="wrap prose">
-      <h2 class="h2">Plan It Yourself</h2>
-      <p class="lede">Prefer to plan it yourself? The EV Road Trip Workbook is $24, and the full price counts toward a reviewed plan later.</p>
-      <h3>EV Road Trip Workbook</h3>
-      <p>Plan your own charging stops the way our reviewed plans are built. A fillable PDF and a charging cost calculator. $24.</p>
-      <p>Most charging trouble on a road trip starts at home: no backup stop, an app that was never set up, a price nobody checked. This workbook walks you through the same steps we use for our paid plans, one leg at a time. Fill it in on screen or print it and use a pen.</p>
-      <h3>What's Inside</h3>
-      <ul>
-        <li><strong>Rules of Thumb.</strong> One page. Arrive around 20 to 25%, charge to about 65% unless the next gap is long, keep a backup on every leg, confirm prices in the app, and allow extra for cold, climbs, towing, roof loads and speed.</li>
-        <li><strong>Trip Overview Sheet.</strong> Your car, usable battery, typical mi/kWh, route, dates, travelers and priorities.</li>
-        <li><strong>Route and Charging-Stop Sheets.</strong> One block per leg: planned stop, backup stop, arrive at %, charge to %, minutes, price per kWh as checked and the date you checked it. Twelve legs, including a spare page.</li>
-        <li><strong>Pre-Trip Checklist.</strong> Apps, accounts, payment, adapters, tires, preconditioning, offline maps and destination charging.</li>
-        <li><strong>Packing Checklist.</strong> Sections for the car, kids, pets and winter trips.</li>
-        <li><strong>Trip Log.</strong> Date, stop, kWh, minutes, price paid and stall notes for every stop.</li>
-        <li><strong>Charging Cost Calculator (Spreadsheet).</strong> Enter your battery, efficiency and legs. It works out kWh per leg, charging cost, cost per mile and a rough gas comparison. Opens in Excel, Google Sheets or LibreOffice.</li>
-      </ul>
-      <h3>Who It's For</h3>
-      <ul>
-        <li>Drivers who like to plan their own trips and want a clear method to follow.</li>
-        <li>First EV road trips, where you want a checklist more than a lecture.</li>
-        <li>Families who need to think about kids, pets and longer stops.</li>
-        <li>Anyone who wants a record of what they paid and which chargers worked.</li>
-      </ul>
-      <h3>Price and Credit</h3>
-      <p>$24. Instant download (PDF and spreadsheet).</p>
-      <p>Your $24 counts toward a Detailed Plan ($39) or a Multi-Day or Family Plan ($79) bought within 60 days of your workbook purchase date. You get your own single-use code on your download page and in your delivery email. Enter it at checkout.</p>
-      <h3>FAQ</h3>
-      <div class="faq">
-        <details>
-          <summary>Does the Workbook Include Charging Stops for My Route?</summary>
-          <p>No. The workbook is the method and the forms. You pick the stops. If you want us to pick and review them, see our plans at <a href="/plans/#compare">evtripreports.com/plans/</a>.</p>
-        </details>
-        <details>
-          <summary>Are the Prices in It Current?</summary>
-          <p>The workbook has no station prices. It gives you a place to write the price you see and the date you saw it. Prices in any plan are dated checks, not live prices. Confirm the price and stall status in the network app before you go.</p>
-        </details>
-        <details>
-          <summary>Does It Work for My Car?</summary>
-          <p>Yes. Everything runs off your own numbers: usable battery and typical mi/kWh. It works with NACS or CCS cars and any charging network.</p>
-        </details>
-        <details>
-          <summary>Can I Fill It In on My Phone?</summary>
-          <p>The PDF has fillable fields that work in most PDF apps on a computer or tablet. Phone support depends on the app. It also prints cleanly in black and white on letter paper.</p>
-        </details>
-        <details>
-          <summary>How Does the Credit Work?</summary>
-          <p>Each workbook comes with its own single-use code, shown on your download page and in your delivery email. Buy a Detailed Plan or a Multi-Day or Family Plan within 60 days of your workbook purchase date, enter the code at checkout, and the full $24 comes off the price.</p>
-        </details>
-      </div>
-      <div class="btnrow">
-        <a class="pill pill--lg" id="workbook-buy" hidden>Get the Workbook: $24</a>
-      </div>
-      <p>Rather have us plan it? Reviewed plans start at $19. <a href="/plans/#compare">evtripreports.com/plans/</a></p>
-      <p>A person builds your plan and reviews it. Charging networks do not pay for placement in our plans.</p>
     </div>
   </section>
 
@@ -193,6 +135,69 @@ const faq = [
       </form>
     </div>
   </section>
+
+  <section id="plan-it-yourself" class="band band--tight band--mist">
+    <div class="wrap wb">
+      <figure class="wb__pages">
+        <img src="/images/workbook-pages-1440.webp" srcset="/images/workbook-pages-720.webp 720w, /images/workbook-pages-1440.webp 1440w" sizes="(max-width: 860px) 92vw, 520px" width="1440" height="1210" alt="Pages from the EV Road Trip Workbook: the cover, Rules of Thumb, and a Route and Charging Stops sheet" loading="lazy" decoding="async" />
+      </figure>
+      <div class="wb__body">
+        <p class="eyebrow">EV Road Trip Workbook</p>
+        <h2 class="h2">Plan It Yourself</h2>
+        <p class="lede" style="margin-top:14px">The EV Road Trip Workbook is the method behind our plans, as forms you fill in. You pick the stops.</p>
+        <div class="wb__buy">
+          <p class="wb__price">$24</p>
+          <p class="small muted">Instant download (PDF and spreadsheet). Fill it in on screen or print it.</p>
+        </div>
+        <div class="btnrow">
+          <a class="pill pill--lg" id="workbook-buy" hidden>Get the Workbook: $24</a>
+          <a class="text-link" href="#compare">Compare Reviewed Plans</a>
+        </div>
+        <p class="wb__credit"><strong>Upgrade later, keep the $24.</strong> Your workbook comes with a single-use code for $24 off a Detailed Plan or a Multi-Day or Family Plan within 60 days. It doesn’t apply to the Route Plan.</p>
+      </div>
+
+      <div class="wb__inside">
+        <h3 class="h3">What's Inside</h3>
+        <ul class="wb__list">
+          <li><strong>Rules of Thumb</strong><span>Arrival, charge targets, and backups on one page.</span></li>
+          <li><strong>Trip Overview</strong><span>Your car, usable battery, mi/kWh, and priorities.</span></li>
+          <li><strong>Route and Charging Stops</strong><span>Planned stop, backup, targets, and a dated price for up to 12 legs.</span></li>
+          <li><strong>Pre-Trip Checklist</strong><span>Apps, payment, adapters, tires, and preconditioning.</span></li>
+          <li><strong>Packing Checklist</strong><span>The car, kids, pets, and winter trips.</span></li>
+          <li><strong>Trip Log</strong><span>kWh, minutes, price paid, and stall notes for every stop.</span></li>
+          <li><strong>Charging Cost Calculator</strong><span>A spreadsheet for kWh per leg, cost per mile, and a gas comparison. Opens in Excel, Google Sheets, or LibreOffice.</span></li>
+        </ul>
+        <p class="small muted">Made for first EV road trips, families with kids or pets, and drivers who like to plan their own.</p>
+      </div>
+
+      <div class="wb__faq">
+        <h3 class="h3">Workbook Questions</h3>
+        <div class="faq">
+          <details>
+            <summary>Does It Include Charging Stops for My Route?</summary>
+            <p>No. It gives you the method and the forms. For stops we pick and check, choose a plan above.</p>
+          </details>
+          <details>
+            <summary>Are the Prices in It Current?</summary>
+            <p>It has no station prices. You write down the price you see and the date you saw it, then confirm it in the network app before you go.</p>
+          </details>
+          <details>
+            <summary>Does It Work for My Car?</summary>
+            <p>Yes. It runs on your own numbers, usable battery and mi/kWh, and works with NACS or CCS cars on any network.</p>
+          </details>
+          <details>
+            <summary>Can I Fill It In on My Phone?</summary>
+            <p>The fillable fields work in most PDF apps on a computer or tablet. Phone support depends on the app. It also prints cleanly in black and white on letter paper.</p>
+          </details>
+          <details>
+            <summary>How Do I Use the $24 Credit?</summary>
+            <p>Your code is on your download page and in your delivery email. Enter it at checkout for a Detailed Plan or a Multi-Day or Family Plan within 60 days of buying the workbook.</p>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
 
 
   <section class="band band--tight">
@@ -271,7 +276,7 @@ const faq = [
   // A URL parameter is never evidence of payment. Prevent accidental duplicate orders.
   if (returning) {
     thanks?.removeAttribute('hidden');
-    document.querySelectorAll('#plan-intro, #compare, #request').forEach((el) => el.setAttribute('hidden', ''));
+    document.querySelectorAll('#plan-intro, #compare, #request, #plan-it-yourself').forEach((el) => el.setAttribute('hidden', ''));
     thanks?.scrollIntoView({ block: 'center' });
   }
   const routeField = (name: string) => form?.querySelector(`[name="${name}"]`) as HTMLInputElement | null;
@@ -416,7 +421,19 @@ const faq = [
 </script>
 
 <style>
-  .workbook-band { border-top: 3px solid var(--ink); }
+  .wb { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:clamp(28px,5vw,64px) clamp(28px,5vw,72px); align-items:center; }
+  .wb__pages { margin:0; }
+  .wb__pages img { width:100%; height:auto; }
+  .wb__buy { display:flex; align-items:baseline; gap:14px; margin:26px 0 18px; padding-top:18px; border-top:2px solid var(--ink); }
+  .wb__buy p { margin:0; }
+  .wb__price { font-size:3rem; font-weight:800; letter-spacing:-.02em; line-height:1; font-variant-numeric:tabular-nums; }
+  .wb__credit { margin:22px 0 0; padding:14px 16px; background:var(--white); border:1px solid var(--line); border-left:4px solid var(--sign); border-radius:0 var(--radius-sm) var(--radius-sm) 0; font-size:.95rem; }
+  .wb__inside, .wb__faq { align-self:start; }
+  .wb__list { list-style:none; margin:16px 0 14px; padding:0; border-top:3px solid var(--ink); }
+  .wb__list li { display:grid; gap:2px; padding:12px 0; border-bottom:1px solid var(--line); }
+  .wb__list span { color:var(--ink-2); font-size:.95rem; }
+  .wb__faq .faq { margin-top:16px; }
+  @media (max-width: 860px) { .wb { grid-template-columns:1fr; } .wb__pages { max-width:460px; } }
   .plan-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; margin-top:30px; }
   .plan-card { background:var(--white); padding:26px; border:1px solid var(--line-strong); border-top:4px solid var(--ink); border-radius:var(--radius); display:flex; flex-direction:column; gap:4px; }
   .plan-card--featured { border-top-color:var(--sign); box-shadow:0 0 0 1px var(--sign); }

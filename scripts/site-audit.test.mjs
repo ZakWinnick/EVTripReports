@@ -157,16 +157,17 @@ test('checkout return is neutral and custom requests are not limited to publishe
 test('the plans page offers the workbook without a checkout link until one is set', async () => {
   const plans = await source('../src/pages/plans.astro');
   const layout = await source('../src/layouts/Base.astro');
-  const section = plans.slice(plans.indexOf('id="plan-it-yourself"'), plans.indexOf('id="request"'));
+  const start = plans.indexOf('id="plan-it-yourself"');
+  const section = plans.slice(start, plans.indexOf('</section>', start));
   assert.ok(section.length > 200);
+  assert.ok(start > plans.indexOf('id="request"'), 'the workbook follows the request form');
   assert.match(section, /Plan It Yourself/);
   assert.match(section, /What's Inside/);
-  assert.match(section, /Who It's For/);
-  assert.match(section, /Price and Credit/);
-  assert.match(section, /\$24\. Instant download \(PDF and spreadsheet\)/);
-  assert.equal(section.includes('$24, Instant download'), false);
+  assert.match(section, /Instant download \(PDF and spreadsheet\)/);
   assert.match(section, /id="workbook-buy"[^>]*hidden/);
   assert.match(section, /Get the Workbook: \$24/);
+  assert.match(section, /doesn’t apply to the Route Plan/);
+  assert.match(section, /\/images\/workbook-pages-1440\.webp/);
   assert.equal(section.includes('digital download'), false);
   assert.equal(section.includes('buy.stripe.com'), false);
   assert.equal(section.includes('\u2014') || section.includes('\u2013'), false);
@@ -175,8 +176,9 @@ test('the plans page offers the workbook without a checkout link until one is se
   for (const sentence of text.split(/(?<=[.?!])\s+/)) {
     assert.equal(/^and\b/i.test(sentence.trim()), false, sentence.slice(0, 80));
   }
+  assert.match(plans, /fetch\('\/api\/workbook'\)/);
+  assert.match(plans, /#request, #plan-it-yourself/);
   assert.match(layout, /href="\/plans\/#plan-it-yourself">EV Road Trip Workbook/);
-  assert.match(plans, /The workbook credit applies to Detailed and Multi-Day Plans only/);
 });
 
 test('guide filters handle highways, punctuation, and multiword searches', async () => {
