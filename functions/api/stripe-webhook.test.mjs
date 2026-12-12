@@ -12,10 +12,10 @@ function sign(body, { secret = SECRET, ts = Math.floor(Date.now() / 1000) } = {}
 }
 
 // A fake D1 that understands only the statements the webhook runs.
-function fakeDb({ requests = [], payments = [] } = {}) {
+function fakeDb({ requests = [], payments = [], orders = [] } = {}) {
   const calls = [];
   return {
-    requests, payments, calls,
+    requests, payments, orders, calls,
     prepare(sql) {
       const text = sql.replace(/\s+/g, ' ').trim();
       let args = [];
@@ -28,6 +28,7 @@ function fakeDb({ requests = [], payments = [] } = {}) {
             if (found && found.id == null) found.id = payments.indexOf(found) + 1000;
             return found || null;
           }
+          if (text.startsWith('SELECT session_id, promotion_code')) return orders.find((o) => o.session_id === args[0]) || null;
           if (text.startsWith('SELECT id, tier FROM plan_requests WHERE id = ?')) return requests.find((r) => r.id === args[0]) || null;
           if (text.includes('FROM plan_requests r WHERE lower(r.email) = ?')) {
             return [...requests].reverse().find((r) => r.email.toLowerCase() === args[0] && r.status !== 'test'
@@ -37,6 +38,23 @@ function fakeDb({ requests = [], payments = [] } = {}) {
         },
         async run() {
           calls.push(text);
+          if (text.startsWith('INSERT OR IGNORE INTO workbook_orders')) {
+            const [session_id, created_at, email, amount_total, currency, payment_intent, promotion_code, promotion_code_id, expires_at] = args;
+            if (orders.some((o) => o.session_id === session_id)) return { success: true, meta: { changes: 0 } };
+            orders.push({ session_id, created_at, email, amount_total, currency, payment_intent, promotion_code, promotion_code_id, expires_at, emailed_at: null });
+            return { success: true, meta: { changes: 1 } };
+          }
+          if (text.startsWith('UPDATE workbook_orders SET emailed_at = NULL')) {
+            const row = orders.find((o) => o.session_id === args[0] && o.emailed_at === args[1]);
+            if (row) row.emailed_at = null;
+            return { success: true, meta: { changes: row ? 1 : 0 } };
+          }
+          if (text.startsWith('UPDATE workbook_orders SET emailed_at = ?')) {
+            const row = orders.find((o) => o.session_id === args[1] && o.emailed_at == null);
+            if (!row) return { success: true, meta: { changes: 0 } };
+            row.emailed_at = args[0];
+            return { success: true, meta: { changes: 1 } };
+          }
           if (text.startsWith('INSERT OR IGNORE INTO stripe_payments (session_id, payment_intent, created_at, match_kind, status)')) {
             const [session_id, payment_intent] = args;
             if (payments.some((p) => p.session_id === session_id)) return { success: true, meta: { changes: 0 } };
@@ -222,6 +240,10 @@ test('the owner is emailed only by the delivery that wrote the row', async () =>
   const first = await mailRun(db, body);
   assert.equal(first.res.status, 200);
   assert.ok(first.bodies.length > 0);
+  const sent = first.bodies.join('\n');
+  assert.match(sent, /Paid: plan request #7/);
+  assert.match(sent, /Nothing was sent to the customer/);
+  assert.doesNotMatch(sent, /Paid: workbook/);
   const second = await mailRun(db, body);
   assert.equal(second.bodies.length, 0);
   // The lookup said "not seen" but the insert was ignored: another delivery won the race. No email.
@@ -234,4 +256,135 @@ test('the owner is emailed only by the delivery that wrote the row', async () =>
   racing.payments.push({ session_id: 'cs_live_1', payment_intent: 'pi_1', request_id: 7, status: 'paid' });
   const raced = await mailRun(racing, body);
   assert.equal(raced.bodies.length, 0);
+});
+
+const PRICE = 'price_workbook';
+const workbookSession = (extra = {}) => session({
+  id: 'cs_live_workbook01', payment_intent: 'pi_wb', amount_total: 2400, currency: 'usd', created: 1767225600,
+  client_reference_id: null, customer_details: { email: 'Buyer@Example.com' }, ...extra,
+});
+
+async function workbookPost(db, body, { stripeStatus = 200, priceId = PRICE, env: extraEnv = {} } = {}) {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ url: u, method: init.method || 'GET', body: init.body == null ? '' : String(init.body), headers: init.headers || {} });
+    if (u.includes('api.stripe.com/v1/checkout/sessions/')) {
+      if (stripeStatus !== 200) return new Response('unavailable', { status: stripeStatus });
+      return new Response(JSON.stringify({
+        id: 'cs_live_workbook01', payment_status: 'paid', currency: 'usd', mode: 'payment', amount_total: 2400,
+        created: 1767225600, customer_details: { email: 'Buyer@Example.com' }, payment_intent: 'pi_wb',
+        line_items: { data: [{ price: { id: priceId } }] },
+      }), { status: 200 });
+    }
+    if (u.includes('api.stripe.com/v1/promotion_codes')) {
+      const params = new URLSearchParams(String(init.body || ''));
+      return new Response(JSON.stringify({ id: 'promo_1', code: params.get('code'), expires_at: Number(params.get('expires_at')) }), { status: 200 });
+    }
+    if (u.includes('/session')) return new Response(JSON.stringify({ apiUrl: 'https://api.example.invalid/jmap', primaryAccounts: { 'urn:ietf:params:jmap:submission': 'a1' } }), { status: 200 });
+    const payload = JSON.parse(init.body);
+    const responses = payload.methodCalls[0][0] === 'Identity/get'
+      ? [['Identity/get', { list: [{ id: 'i1', email: 'admin@evtripreports.com' }, { id: 'i2', email: 'support@evtripreports.com' }] }, 'i'], ['Mailbox/query', { ids: ['d1'] }, 'm']]
+      : [['Email/set', {}, 'e'], ['EmailSubmission/set', { created: { sub: {} } }, 's']];
+    return new Response(JSON.stringify({ methodResponses: responses }), { status: 200 });
+  };
+  const env = {
+    DB: db, STRIPE_WEBHOOK_SECRET: SECRET, STRIPE_SECRET_KEY: 'sk_test_x', FASTMAIL_TOKEN: 'x',
+    WORKBOOK_PRICE_ID: PRICE, WORKBOOK_COUPON_ID: 'coupon_workbook', ...extraEnv,
+  };
+  const pending = [];
+  try {
+    const res = await onRequestPost({
+      request: new Request('https://evtripreports.com/api/stripe-webhook', { method: 'POST', body: event('checkout.session.completed', body), headers: { 'stripe-signature': sign(event('checkout.session.completed', body)) } }),
+      env,
+      waitUntil(p) { pending.push(p); },
+    });
+    await Promise.all(pending);
+    return { res, calls };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test('a paid workbook is not filed as a plan payment, and the buyer and owner are emailed once', async () => {
+  const db = fakeDb({ requests: [{ id: 7, email: 'buyer@example.com', tier: 'Detailed plan', status: 'new' }] });
+  const env = { DB: db };
+  const first = await workbookPost(db, workbookSession(), env);
+  assert.equal(first.res.status, 200);
+  assert.equal(db.payments.length, 0);
+  assert.equal(db.orders.length, 1);
+  assert.equal(db.orders[0].email, 'buyer@example.com');
+  assert.match(db.orders[0].promotion_code, /^WB-[A-Z2-9]{10}$/);
+  const promo = first.calls.filter((c) => c.url.includes('/promotion_codes') && c.method === 'POST');
+  assert.equal(promo.length, 1);
+  assert.equal(promo[0].headers['Stripe-Version'], '2024-06-20');
+  const form = new URLSearchParams(promo[0].body);
+  assert.equal(form.get('coupon'), 'coupon_workbook');
+  assert.equal(form.get('max_redemptions'), '1');
+  assert.equal(form.get('code'), db.orders[0].promotion_code);
+  assert.equal(form.get('metadata[session_id]'), 'cs_live_workbook01');
+  assert.equal(form.get('customer'), null);
+  const mail = first.calls.filter((c) => c.body.includes('EmailSubmission/set')).map((c) => c.body).join('\n');
+  assert.match(mail, /Paid: workbook/);
+  assert.match(mail, /Your EV Road Trip Workbook/);
+  assert.match(mail, new RegExp(db.orders[0].promotion_code));
+  assert.match(mail, /https:\/\/evtripreports\.com\/workbook\/download\/\?session_id=cs_live_workbook01/);
+  assert.match(mail, /support@evtripreports\.com/);
+  assert.doesNotMatch(mail, /Paid: no matching plan request/);
+  assert.doesNotMatch(mail, /Paid: plan request/);
+
+  const second = await workbookPost(db, workbookSession(), env);
+  assert.equal(second.res.status, 200);
+  assert.equal(second.calls.filter((c) => c.url.includes('/promotion_codes')).length, 0);
+  assert.equal(second.calls.filter((c) => c.body.includes('EmailSubmission/set')).length, 0);
+  assert.equal(db.orders.length, 1);
+});
+
+test('a workbook-shaped payment that is not the workbook price still follows the plan path', async () => {
+  const db = fakeDb();
+  const out = await workbookPost(db, workbookSession({ customer_details: { email: 'stranger@example.com' } }), { priceId: 'price_other' });
+  assert.equal(out.res.status, 200);
+  assert.equal(db.orders.length, 0);
+  assert.equal(db.payments.length, 1);
+  assert.equal(db.payments[0].match_kind, 'none');
+  const mail = out.calls.filter((c) => c.body.includes('EmailSubmission/set')).map((c) => c.body).join('\n');
+  assert.match(mail, /Paid: no matching plan request/);
+  assert.doesNotMatch(mail, /Paid: workbook/);
+});
+
+test('a workbook payment is not emailed as unmatched when Stripe cannot confirm the price yet', async () => {
+  const db = fakeDb({ requests: [{ id: 7, email: 'buyer@example.com', tier: 'Detailed plan', status: 'new' }] });
+  const down = await workbookPost(db, workbookSession(), { stripeStatus: 503 });
+  assert.equal(down.res.status, 500);
+  assert.equal(db.payments.length, 0);
+  assert.equal(db.orders.length, 0);
+  assert.equal(down.calls.some((c) => c.body.includes('EmailSubmission/set')), false);
+
+  const unconfigured = await workbookPost(db, workbookSession(), { env: { WORKBOOK_PRICE_ID: '' } });
+  assert.equal(unconfigured.res.status, 500);
+  assert.equal(db.payments.length, 0);
+});
+
+test('a plan payment is unchanged when the workbook secret is set', async () => {
+  const db = fakeDb({ requests: [{ id: 7, email: 'driver@example.com', tier: 'Detailed plan', status: 'new' }] });
+  const out = await workbookPost(db, session());
+  assert.equal(out.res.status, 200);
+  assert.equal(out.calls.some((c) => c.url.includes('api.stripe.com')), false);
+  assert.equal(db.payments.length, 1);
+  assert.equal(db.payments[0].request_id, 7);
+  assert.equal(db.orders.length, 0);
+  const mail = out.calls.filter((c) => c.body.includes('EmailSubmission/set')).map((c) => c.body).join('\n');
+  assert.match(mail, /Paid: plan request #7/);
+  assert.doesNotMatch(mail, /Paid: workbook/);
+});
+
+test('the workbook payment link id still counts when the charged total is not 2400', async () => {
+  const db = fakeDb();
+  const out = await workbookPost(db, workbookSession({ amount_total: 2600, payment_link: 'plink_workbook' }), {
+    env: { WORKBOOK_PAYMENT_LINK_ID: 'plink_workbook' },
+  });
+  assert.equal(out.res.status, 200);
+  assert.equal(db.orders.length, 1);
+  assert.equal(db.payments.length, 0);
 });

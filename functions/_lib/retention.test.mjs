@@ -73,6 +73,10 @@ function seed() {
     portal_signins: [{ expires_at: '2027-10-16T11:00:00.000Z' }, { expires_at: '2027-10-16T13:00:00.000Z' }],
     portal_sessions: [{ expires_at: '2027-10-16T11:59:59.000Z' }, { expires_at: '2027-10-16T12:00:01.000Z' }],
     portal_rate_limits: [{ created_at: '2027-10-16T11:00:00.000Z' }, { created_at: '2027-10-16T11:59:00.000Z' }],
+    workbook_orders: [
+      { created_at: '2026-01-01T00:00:00.000Z', session_id: 'cs_old' },
+      { created_at: '2027-09-01T00:00:00.000Z', session_id: 'cs_new' },
+    ],
   };
 }
 
@@ -91,6 +95,7 @@ test('a dry run lists what is due and changes nothing', async () => {
   assert.deepEqual(out.candidates.map((c) => c.id), [1, 6]);
   assert.deepEqual(out.skipped, [{ id: 5, reason: 'no readable trip date' }]);
   assert.equal(out.unmatchedPaymentsDue, 1);
+  assert.equal(out.workbookOrdersDue, 1);
   assert.equal(db.calls.some((sql) => sql.startsWith('DELETE')), false);
   assert.equal(db.tables.plan_requests.length, 6);
 });
@@ -105,7 +110,8 @@ test('a real purge removes a request with its drafts, links, delivery and paymen
   assert.equal(db.tables.plan_delivery.length, 0);
   assert.deepEqual(db.tables.stripe_payments.map((p) => p.created_at), ['2026-10-01T00:00:00.000Z', '2027-09-01T00:00:00.000Z']);
   assert.equal(db.tables.stripe_payments.length, 2);
-  assert.deepEqual(out.deleted, { plan_links: 2, plan_drafts: 3, stripe_payments: 2, plan_requests: 2 });
+  assert.deepEqual(out.deleted, { plan_links: 2, plan_drafts: 3, stripe_payments: 2, plan_requests: 2, workbook_orders: 1 });
+  assert.deepEqual(db.tables.workbook_orders.map((row) => row.session_id), ['cs_new']);
   // A second run finds nothing.
   assert.equal((await purgePlanData(db, NOW, { dryRun: false })).due, 0);
 });

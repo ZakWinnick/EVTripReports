@@ -77,7 +77,7 @@ export async function purgePlanData(db, now = new Date(), { dryRun = true, reten
     thisRun: batch.length,
     candidates: batch,
     skipped,
-    deleted: { plan_links: 0, plan_drafts: 0, stripe_payments: 0, plan_requests: 0 },
+    deleted: { plan_links: 0, plan_drafts: 0, stripe_payments: 0, plan_requests: 0, workbook_orders: 0 },
     unmatchedPaymentsDue: null,
   };
   if (dryRun) {
@@ -85,6 +85,12 @@ export async function purgePlanData(db, now = new Date(), { dryRun = true, reten
       result.unmatchedPaymentsDue = await count(db, `SELECT COUNT(*) AS n FROM stripe_payments WHERE request_id IS NULL AND created_at < ?`, [new Date(cutoffMs).toISOString()]);
     } catch (e) {
       if (!isMissingTable(e)) throw e;
+    }
+    try {
+      result.workbookOrdersDue = await count(db, `SELECT COUNT(*) AS n FROM workbook_orders WHERE created_at < ?`, [new Date(cutoffMs).toISOString()]);
+    } catch (e) {
+      if (!isMissingTable(e)) throw e;
+      result.workbookOrdersDue = null;
     }
     return result;
   }
@@ -105,5 +111,7 @@ export async function purgePlanData(db, now = new Date(), { dryRun = true, reten
   }
   // Payments no request could be matched to age out by their own date.
   await del('stripe_payments', `DELETE FROM stripe_payments WHERE request_id IS NULL AND created_at < ?`, new Date(cutoffMs).toISOString(), true);
+  // Workbook checkout rows keep an email and a credit code. They age out with the same cutoff.
+  await del('workbook_orders', `DELETE FROM workbook_orders WHERE created_at < ?`, new Date(cutoffMs).toISOString(), true);
   return result;
 }

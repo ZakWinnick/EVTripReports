@@ -154,6 +154,30 @@ test('checkout return is neutral and custom requests are not limited to publishe
   assert.match(intake, /Route research required/);
 });
 
+test('the plans page offers the workbook without a checkout link until one is set', async () => {
+  const plans = await source('../src/pages/plans.astro');
+  const layout = await source('../src/layouts/Base.astro');
+  const section = plans.slice(plans.indexOf('id="plan-it-yourself"'), plans.indexOf('id="request"'));
+  assert.ok(section.length > 200);
+  assert.match(section, /Plan It Yourself/);
+  assert.match(section, /What's Inside/);
+  assert.match(section, /Who It's For/);
+  assert.match(section, /Price and Credit/);
+  assert.match(section, /Instant download \(PDF and spreadsheet\)/);
+  assert.match(section, /id="workbook-buy"[^>]*hidden/);
+  assert.match(section, /Get the Workbook: \$24/);
+  assert.equal(section.includes('digital download'), false);
+  assert.equal(section.includes('buy.stripe.com'), false);
+  assert.equal(section.includes('\u2014') || section.includes('\u2013'), false);
+  assert.equal(section.includes('Rangeway'), false);
+  const text = section.replace(/<[^>]+>/g, ' ').replace(/\{[^}]*\}/g, ' ');
+  for (const sentence of text.split(/(?<=[.?!])\s+/)) {
+    assert.equal(/^and\b/i.test(sentence.trim()), false, sentence.slice(0, 80));
+  }
+  assert.match(layout, /href="\/plans\/#plan-it-yourself">EV Road Trip Workbook/);
+  assert.match(plans, /The workbook credit applies to Detailed and Multi-Day Plans only/);
+});
+
 test('guide filters handle highways, punctuation, and multiword searches', async () => {
   const { matchesGuide } = await import('../src/lib/field-guide-client.js');
   assert.equal(matchesGuide('Washington, DC to NYC I-95', 'dc I95'), true);

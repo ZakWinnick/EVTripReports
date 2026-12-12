@@ -1,12 +1,14 @@
 // POST /api/stripe-webhook
 // Records paid Stripe Checkout sessions in stripe_payments (schema-payments.sql) and links each one to a plan request.
-// It never changes plan_requests, never approves a plan, and never emails a customer.
+// Plan payments never change plan_requests, never approve a plan, and never email a customer.
+// A workbook payment is handled first: it is not a plan request, and it emails the buyer.
 // Closed (503) until both STRIPE_WEBHOOK_SECRET (a Pages secret, the endpoint's signing secret) and DB are set.
 // In Stripe, add an endpoint for https://evtripreports.com/api/stripe-webhook with the events
 //   checkout.session.completed, checkout.session.async_payment_succeeded, charge.refunded.
 // A signature that does not verify is a 400. A database failure is a 500 so Stripe retries.
 import { sendMail } from '../_lib/fastmail.js';
 import { TIER_CENTS, requestIdFromRef, verifyStripeSignature } from '../_lib/stripe.js';
+import { fulfillWorkbook, looksLikeWorkbook } from '../_lib/workbook.js';
 import { applySecurityHeaders } from '../../src/lib/security-headers.js';
 
 const json = (body, status = 200) =>
@@ -91,6 +93,13 @@ export async function onRequestPost({ request, env, waitUntil }) {
 
   try {
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+      // Workbook payments have no etr- reference. Check them before the plan matcher so they
+      // cannot be filed as "no matching plan request" or matched to an older unpaid request.
+      if (looksLikeWorkbook(object, env)) {
+        const workbook = await fulfillWorkbook(env, object);
+        if (workbook.pending) return json({ error: 'Could not verify the workbook payment.' }, 500);
+        if (workbook.handled) return json({ ok: true });
+      }
       const out = await recordPaid(env.DB, object);
       // Only the delivery that actually wrote the row emails the owner, so a retry or a race never sends a second notice.
       if (out.inserted && env.FASTMAIL_TOKEN) {

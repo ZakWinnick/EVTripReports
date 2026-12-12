@@ -4,7 +4,7 @@
 const SESSION_URL = 'https://api.fastmail.com/jmap/session';
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission'];
 
-export async function sendMail({ token, from, to, replyTo, subject, text }) {
+export async function sendMail({ token, from, to, replyTo, subject, text, requireFrom = false }) {
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   const sres = await fetch(SESSION_URL, { headers: auth });
   if (!sres.ok) throw new Error(`Fastmail session ${sres.status}`);
@@ -20,7 +20,10 @@ export async function sendMail({ token, from, to, replyTo, subject, text }) {
     ['Identity/get', { accountId }, 'i'],
     ['Mailbox/query', { accountId, filter: { role: 'drafts' } }, 'm'],
   ]);
-  const identity = ids.list.find((x) => x.email.toLowerCase() === from.toLowerCase()) || ids.list[0];
+  const matched = ids.list.find((x) => x.email.toLowerCase() === String(from || '').toLowerCase());
+  // Workbook mail must come from support@evtripreports.com. Other callers still fall back.
+  if (!matched && requireFrom) throw new Error('Fastmail: sending identity not found');
+  const identity = matched || ids.list[0];
   const drafts = boxes.ids[0];
   if (!identity || !drafts) throw new Error('Fastmail: no sending identity or drafts mailbox');
 
