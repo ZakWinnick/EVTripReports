@@ -163,7 +163,8 @@ test('the plans page offers the workbook without a checkout link until one is se
   assert.match(section, /What's Inside/);
   assert.match(section, /Who It's For/);
   assert.match(section, /Price and Credit/);
-  assert.match(section, /Instant download \(PDF and spreadsheet\)/);
+  assert.match(section, /\$24\. Instant download \(PDF and spreadsheet\)/);
+  assert.equal(section.includes('$24, Instant download'), false);
   assert.match(section, /id="workbook-buy"[^>]*hidden/);
   assert.match(section, /Get the Workbook: \$24/);
   assert.equal(section.includes('digital download'), false);

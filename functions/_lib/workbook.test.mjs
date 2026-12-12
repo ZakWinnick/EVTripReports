@@ -12,9 +12,11 @@ import {
   creditExpiresAt,
   downloadPageUrl,
   downloadSlashRedirect,
+  ensureWorkbookCredit,
   formatCreditDate,
   looksLikeWorkbook,
   paymentUrlFromEnv,
+  retrieveCheckoutSession,
   sessionIsPaidWorkbook,
   workbookDeliveryEmail,
 } from './workbook.js';
@@ -142,10 +144,6 @@ function stripeFetch({ status = 200, session = paidSession(), posts = [] } = {})
       }
       return new Response(JSON.stringify({ id: 'promo_1', code, expires_at: 1767225600 + 60 * 86400 }), { status: 200 });
     }
-    if (u.includes('/promotion_codes')) {
-      const code = new URL(u).searchParams.get('code');
-      return new Response(JSON.stringify({ data: [{ id: 'promo_1', code, expires_at: 1767225600 + 60 * 86400, metadata: { session_id: SESSION } }] }), { status: 200 });
-    }
     throw new Error(`unexpected fetch ${u}`);
   };
 }
@@ -177,6 +175,85 @@ test('reloading the download page reuses one promotion code', async () => {
     });
     assert.equal(unpaid.status, 200);
   } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('session read expands line items only and matches price.id', async () => {
+  let seen = '';
+  const loaded = await retrieveCheckoutSession({ STRIPE_SECRET_KEY: 'sk_test' }, SESSION, {
+    fetchImpl: async (url) => {
+      seen = String(url);
+      return new Response(JSON.stringify(paidSession()), { status: 200 });
+    },
+  });
+  assert.equal(sessionIsPaidWorkbook(loaded.session, PRICE), true);
+  assert.match(seen, /expand(?:\[\]|%5B%5D)=line_items(?:&|$)/);
+  assert.equal(seen.includes('line_items.data.price'), false);
+});
+
+test('a taken promotion code is replaced, and the list endpoint is not called', async () => {
+  const db = orderDb();
+  const posts = [];
+  const methods = [];
+  await ensureWorkbookCredit({ DB: db, STRIPE_SECRET_KEY: 'sk_test', WORKBOOK_COUPON_ID: 'workbook-credit' }, paidSession(), {
+    fetchImpl: async (url, init = {}) => {
+      const method = init.method || 'GET';
+      methods.push(`${method} ${url}`);
+      if (method !== 'POST') throw new Error(`list is not allowed: ${url}`);
+      const code = new URLSearchParams(String(init.body)).get('code');
+      posts.push(code);
+      if (posts.length === 1) {
+        return new Response(JSON.stringify({ error: { code: 'resource_already_exists', message: 'An active promotion code already exists.' } }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ id: 'promo_2', code, expires_at: 1767225600 + 60 * 86400 }), { status: 200 });
+    },
+  });
+  assert.equal(posts.length, 2);
+  assert.notEqual(posts[0], posts[1]);
+  assert.match(posts[1], /^WB-[A-Z2-9]{10}$/);
+  assert.equal(db.orders[0].promotion_code, posts[1]);
+  assert.equal(methods.some((line) => line.startsWith('GET')), false);
+});
+
+test('promotion code clashes stop after 3 creates', async () => {
+  let n = 0;
+  await assert.rejects(
+    () => ensureWorkbookCredit({ DB: orderDb(), STRIPE_SECRET_KEY: 'sk_test', WORKBOOK_COUPON_ID: 'workbook-credit' }, paidSession(), {
+      fetchImpl: async (_url, init = {}) => {
+        if ((init.method || 'GET') !== 'POST') throw new Error('list is not allowed');
+        n += 1;
+        return new Response(JSON.stringify({ error: { code: 'resource_already_exists', message: 'already exists' } }), { status: 400 });
+      },
+    }),
+    /collided on every try/,
+  );
+  assert.equal(n, 3);
+});
+
+test('a Stripe permission error is a 503, not a missing order', async () => {
+  const logs = [];
+  const realError = console.error;
+  console.error = (...parts) => logs.push(parts.join(' '));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = stripeFetch({ status: 403 });
+  const env = { STRIPE_SECRET_KEY: 'sk_test', WORKBOOK_PRICE_ID: PRICE, WORKBOOK_BUCKET: { async get() { throw new Error('bucket should not be read'); } } };
+  try {
+    const page = await downloadPage({ request: new Request(`https://evtripreports.com/workbook/download/?session_id=${SESSION}`), env, params: {} });
+    const html = await page.text();
+    assert.equal(page.status, 503);
+    assert.match(html, /Downloads temporarily unavailable/);
+    assert.equal(html.includes('does not match a paid workbook order'), false);
+    const file = await downloadFile({
+      request: new Request(`https://evtripreports.com/workbook/file/workbook.pdf?session_id=${SESSION}`),
+      env,
+      params: { name: 'workbook.pdf' },
+    });
+    assert.equal(file.status, 503);
+    assert.match(await file.text(), /Downloads temporarily unavailable/);
+    assert.match(logs.join('\n'), /Stripe denied Checkout Session read \(403\)/);
+  } finally {
+    console.error = realError;
     globalThis.fetch = realFetch;
   }
 });
