@@ -100,7 +100,7 @@ test('sitemap lists public canonical URLs and guide checked dates', () => {
   assert.equal(entries.find((entry) => entry.loc.endsWith('/guides/la-to-las-vegas/')).lastmod, '2026-10-14');
   assert.equal(entries.find((entry) => entry.loc.endsWith('/guides/la-to-sf/')).lastmod, '2026-10-15');
   const body = xml;
-  for (const blocked of ['/plan/', '/find-my-plans/open/', '/find-my-plans/list', '/404', '/guide-shell', '/portal-shell', '/api/']) {
+  for (const blocked of ['/plan/', '/find-my-plans/open/', '/find-my-plans/list', '/404', '/guide-shell', '/portal-shell', '/api/', '/workbook/']) {
     assert.equal(body.includes(blocked), false, blocked);
   }
 });

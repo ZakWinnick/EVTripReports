@@ -10,6 +10,14 @@ export const TIER_CENTS = new Map([
   ['multi-day or family', 7900],
 ]);
 
+// Live Payment Link products on the EV Trip Reports Stripe account.
+// The workbook coupon is restricted to Detailed and Multi-day. The Route plan is not included.
+export const PLAN_PRODUCTS = {
+  route: { product: 'prod_VRTK4ynaTyRcBt', price: 'price_1UQaO2EAUPlCIno6ppn1qBnU' },
+  detailed: { product: 'prod_VRTKwT45ec2cds', price: 'price_1UQaO4EAUPlCIno6bXBTUAKC' },
+  multiday: { product: 'prod_VRTKV7soNwI7Fl', price: 'price_1UQaO6EAUPlCIno6tCVMWhwD' },
+};
+
 export function refFor(requestId) {
   return `${REF_PREFIX}${requestId}`;
 }

@@ -53,11 +53,48 @@ Intake stores each request with status `new` and, when `FASTMAIL_TOKEN` is set, 
 
 The Payment Links in `src/data/plans.js` are the checkout. The form is saved first, and `POST /api/intake` returns `{ ok, ref }` where `ref` is `etr-<plan_requests.id>`. The browser opens the Payment Link with `prefilled_email` and `client_reference_id=<ref>`, so the payment carries the order.
 
-`POST /api/stripe-webhook` (`functions/api/stripe-webhook.js`) records paid Checkout sessions in `stripe_payments` (`schema-payments.sql`). It checks the Stripe signature (HMAC-SHA256, 5 minute tolerance) and is closed (503) until the Pages secret `STRIPE_WEBHOOK_SECRET` and `DB` are set. A payment matches its request by `client_reference_id`, then by the newest unpaid request with the same checkout email, else it is stored unmatched. `amount_ok` flags a payment whose amount is not the price of the request's tier. A full refund (`charge.refunded` with `refunded: true`) sets the status to `refunded`. It never changes `plan_requests`, never approves a plan, and never emails a customer. With `FASTMAIL_TOKEN` it emails the owner a Paid notice.
+`POST /api/stripe-webhook` (`functions/api/stripe-webhook.js`) records paid Checkout sessions in `stripe_payments` (`schema-payments.sql`). It checks the Stripe signature (HMAC-SHA256, 5 minute tolerance) and is closed (503) until the Pages secret `STRIPE_WEBHOOK_SECRET` and `DB` are set. A payment matches its request by `client_reference_id`, then by the newest unpaid request with the same checkout email, else it is stored unmatched. `amount_ok` flags a payment whose amount is not the price of the request's tier. A full refund (`charge.refunded` with `refunded: true`) sets the status to `refunded`. Plan payments never change `plan_requests`, never approve a plan, and never email a customer. With `FASTMAIL_TOKEN` a plan payment emails the owner a Paid notice. A workbook payment is handled before that matcher. See below.
 
 Setup, owner steps: apply `schema-payments.sql` in the D1 console. In Stripe, Developers > Webhooks, add an endpoint for `https://evtripreports.com/api/stripe-webhook` with the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `charge.refunded`. Copy the endpoint's signing secret (`whsec_...`) into the Pages secret `STRIPE_WEBHOOK_SECRET`.
 
 The admin API shows payment state. `GET /api/admin/plans` and `GET /api/admin/plans/:id` include `payment`: `{ state: "paid" | "refunded" | "unpaid", amountCents, amountMatchesTier, matchedBy }`, or `null` when `stripe_payments` does not exist yet. The approval response includes the same `payment`. Approval is not blocked by it. Check it before a plan is sent.
+
+## Workbook
+
+The EV Road Trip Workbook is a $24 instant download (fillable PDF and spreadsheet). The buy button on `/plans/#plan-it-yourself` stays hidden until `WORKBOOK_PAYMENT_LINK_URL` is a `https://buy.stripe.com/...` URL. `GET /api/workbook` is what the page asks.
+
+After payment, Stripe redirects to `https://evtripreports.com/workbook/download/?session_id={CHECKOUT_SESSION_ID}`. That page reads the Checkout Session from Stripe. It serves the files only when `payment_status` is `paid` and every line item is `WORKBOOK_PRICE_ID`. The same URL is in the delivery email, so opening it again works. Each paid session gets one promotion code (`max_redemptions` 1, expires 60 days after the Checkout Session was created). A retry or a reload reads the row in `workbook_orders` instead of creating another code.
+
+The files are not in the static build. Pages reads them from the R2 bucket `evtripreports-workbook`, bound as `WORKBOOK_BUCKET`. Object keys:
+
+- `ev-road-trip-workbook.pdf`
+- `ev-road-trip-calculator.xlsx`
+
+The copies in `private/workbook/` are the files to upload. Replacing the two R2 objects, same keys, changes what buyers download. Replace the copies in `private/workbook/` when you want the repo to match. Do that from the Cloudflare dashboard (R2, then the bucket, then upload). No code deploy is required for a file swap.
+
+Apply `schema-workbook.sql` in the D1 console for the database already bound as `DB`. Do not run it from a deploy.
+
+Pages variables and secrets:
+
+- `WORKBOOK_PAYMENT_LINK_URL`: `https://buy.stripe.com/eVq28r3ui99R1Yy36e5sA03`. Plain variable. Unset hides the button.
+- `WORKBOOK_PRICE_ID`: `price_1Ulv49EAUPlCIno64huregvE` (product `prod_VnW6ymsge6LJ55`, $24 one-time).
+- `WORKBOOK_COUPON_ID`: `workbook-credit`. $24 off, duration once, limited to products `prod_VRTKwT45ec2cds` and `prod_VRTKV7soNwI7Fl`.
+- `WORKBOOK_PAYMENT_LINK_ID`: optional `plink_...`. Set it so a workbook charge that is not exactly 2400 cents (tax, for example) is still recognized. Without it, only a 2400 cent USD charge is checked.
+- `STRIPE_SECRET_KEY`: secret. Read Checkout Sessions and create promotion codes. These calls pin Stripe API version `2024-06-20`.
+- `WORKBOOK_BUCKET`: R2 binding to `evtripreports-workbook`.
+- Existing `STRIPE_WEBHOOK_SECRET`, `FASTMAIL_TOKEN`, and `DB`. No new webhook and no new events.
+
+`support@evtripreports.com` must be a sending identity on the Fastmail account for `FASTMAIL_TOKEN`. The delivery email is sent from that address. The owner notice subject is `Paid: workbook`. Plan notices are unchanged.
+
+Live plan products (the coupon applies to the second and third only):
+
+- Route plan: `prod_VRTK4ynaTyRcBt`, `price_1UQaO2EAUPlCIno6ppn1qBnU`
+- Detailed plan: `prod_VRTKwT45ec2cds`, `price_1UQaO4EAUPlCIno6bXBTUAKC`
+- Multi-day or family plan: `prod_VRTKV7soNwI7Fl`, `price_1UQaO6EAUPlCIno6tCVMWhwD`
+
+Stripe setup for the workbook, in the dashboard: a product, a one-time $24 USD price, and a coupon for $24 off USD, duration once, limited to the Detailed and Multi-day products, with no coupon-level redemption cap and no `redeem_by`. The Payment Link uses that price. After completion, redirect to `https://evtripreports.com/workbook/download/?session_id={CHECKOUT_SESSION_ID}`. The Detailed and Multi-day Payment Links need Allow promotion codes turned on. The Route plan link does not. The same webhook (`https://evtripreports.com/api/stripe-webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`) receives the workbook payment.
+
+Workbook rows are deleted with the one-year purge (`created_at` older than the cutoff).
 
 ## From a paid order to a draft
 
