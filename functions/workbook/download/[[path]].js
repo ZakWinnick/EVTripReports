@@ -47,6 +47,9 @@ export async function onRequestGet({ request, env, params }) {
       if (order.expires_at) expiresLabel = formatCreditDate(order.expires_at);
     } catch (e) {
       console.error('workbook credit failed', e.message);
+      if (e.permission) {
+        return show(env, request, 'EV Road Trip Workbook', downloadErrorMain('Downloads temporarily unavailable.'), 503);
+      }
     }
   }
   const main = downloadMain({

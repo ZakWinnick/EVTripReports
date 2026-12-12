@@ -100,13 +100,28 @@ export function formatCreditDate(unix) {
   }).format(new Date(Number(unix) * 1000));
 }
 
-// Same session always asks Stripe for the same code, so a retry cannot mint a second one.
+// Same session starts from the same code. A clash retries with randomCreditCode.
 export async function creditCodeFor(sessionId) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`evtripreports-workbook:${sessionId}`));
-  const bytes = new Uint8Array(digest);
+  return codeFromBytes(new Uint8Array(digest));
+}
+
+export function randomCreditCode() {
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return codeFromBytes(bytes);
+}
+
+function codeFromBytes(bytes) {
   let out = 'WB-';
   for (let i = 0; i < 10; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   return out;
+}
+
+function permissionError(message) {
+  const err = new Error(message);
+  err.permission = true;
+  return err;
 }
 
 export function downloadPageUrl(sessionId) {
@@ -170,8 +185,9 @@ export function workbookOwnerText({ amountCents, email, code, downloadLink, buye
 export async function retrieveCheckoutSession(env, sessionId, { fetchImpl } = {}) {
   if (!isSessionId(sessionId) || !env?.STRIPE_SECRET_KEY) return { error: 'not-found' };
   const form = new URLSearchParams();
+  // line_items.data[].price.id is included when line_items is expanded. The restricted key
+  // cannot expand line_items.data.price, so that extra expand is not requested.
   form.append('expand[]', 'line_items');
-  form.append('expand[]', 'line_items.data.price');
   let res;
   try {
     res = await stripeForm({
@@ -184,12 +200,21 @@ export async function retrieveCheckoutSession(env, sessionId, { fetchImpl } = {}
   } catch {
     return { error: 'unavailable' };
   }
+  if (res.status === 401 || res.status === 403) {
+    console.error(`Stripe denied Checkout Session read (${res.status}). STRIPE_SECRET_KEY needs Checkout Sessions read.`);
+    return { error: 'forbidden' };
+  }
   if (res.status >= 500 || res.status === 429) return { error: 'unavailable' };
   if (!res.ok || !res.json?.id) return { error: 'not-found' };
   return { session: res.json };
 }
 
-async function createPromotionCode(env, { code, expiresAt, sessionId, fetchImpl }) {
+function promotionCodeTaken(created) {
+  const message = String(created.json?.error?.message || '');
+  return created.json?.error?.code === 'resource_already_exists' || /already exists/i.test(message);
+}
+
+async function postPromotionCode(env, { code, expiresAt, sessionId, fetchImpl }) {
   const form = new URLSearchParams();
   form.set('coupon', env.WORKBOOK_COUPON_ID);
   form.set('code', code);
@@ -205,28 +230,26 @@ async function createPromotionCode(env, { code, expiresAt, sessionId, fetchImpl 
     secret: env.STRIPE_SECRET_KEY,
     fetchImpl,
   });
-  if (created.ok && created.json?.code) {
-    return { id: created.json.id || null, code: created.json.code, expires_at: created.json.expires_at || expiresAt };
+  if (created.status === 401 || created.status === 403) {
+    console.error(`Stripe denied promotion code create (${created.status}). STRIPE_SECRET_KEY needs Promotion Codes write.`);
+    throw permissionError(`Stripe promotion code permission denied (${created.status})`);
   }
-  const message = String(created.json?.error?.message || '');
-  const exists = created.json?.error?.code === 'resource_already_exists' || /already exists/i.test(message);
-  if (!exists) throw new Error(`Stripe promotion code failed (${created.status})`);
-  const query = new URLSearchParams();
-  query.set('code', code);
-  query.set('limit', '1');
-  const listed = await stripeForm({
-    method: 'GET',
-    path: '/v1/promotion_codes',
-    form: query,
-    secret: env.STRIPE_SECRET_KEY,
-    fetchImpl,
-  });
-  const found = listed.json?.data?.[0];
-  if (!listed.ok || !found?.code) throw new Error(`Stripe promotion code lookup failed (${listed.status})`);
-  if (found.metadata?.session_id && found.metadata.session_id !== sessionId) {
-    throw new Error('Stripe promotion code collided with another purchase');
+  return created;
+}
+
+// The restricted key can create codes and cannot list them. A taken code is replaced, up to 3 creates.
+async function createPromotionCode(env, { code, expiresAt, sessionId, fetchImpl }) {
+  let next = code;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const created = await postPromotionCode(env, { code: next, expiresAt, sessionId, fetchImpl });
+    if (created.ok && created.json?.code) {
+      return { id: created.json.id || null, code: created.json.code, expires_at: created.json.expires_at || expiresAt };
+    }
+    if (!promotionCodeTaken(created)) throw new Error(`Stripe promotion code failed (${created.status})`);
+    if (attempt === 3) throw new Error('Stripe promotion code collided on every try');
+    next = randomCreditCode();
   }
-  return { id: found.id || null, code: found.code, expires_at: found.expires_at || expiresAt };
+  throw new Error('Stripe promotion code collided on every try');
 }
 
 const ORDER_SELECT = `SELECT session_id, promotion_code, promotion_code_id, expires_at, email, emailed_at FROM workbook_orders WHERE session_id = ?`;
@@ -341,6 +364,7 @@ export async function requirePaidWorkbook(env, sessionId, { fetchImpl } = {}) {
   if (!isSessionId(sessionId)) return { status: 404, message: 'This link does not match a paid workbook order.' };
   if (!env?.STRIPE_SECRET_KEY || !env?.WORKBOOK_PRICE_ID) return { status: 503, message: 'Workbook downloads are not open yet.' };
   const loaded = await retrieveCheckoutSession(env, sessionId, { fetchImpl });
+  if (loaded.error === 'forbidden') return { status: 503, message: 'Downloads temporarily unavailable.' };
   if (loaded.error === 'unavailable') return { status: 503, message: 'We could not confirm this payment yet. Reload this page in a minute.' };
   if (!loaded.session || !sessionIsPaidWorkbook(loaded.session, env.WORKBOOK_PRICE_ID)) {
     return { status: 404, message: 'This link does not match a paid workbook order.' };
